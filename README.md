@@ -1,0 +1,2 @@
+# shooting-bot
+bot notification
