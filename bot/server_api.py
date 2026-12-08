@@ -113,3 +113,27 @@ class ServerAPI:
                 return {"ok": False, "detail": resp.text, "status_code": resp.status_code}
             resp.raise_for_status()
             return resp.json()
+
+    def list_licenses(self, status: str = "active") -> dict[str, Any]:
+        with httpx.Client(timeout=20) as client:
+            resp = client.get(
+                f"{self.base}/v1/admin/licenses",
+                headers=self.headers,
+                params={"status": status},
+            )
+            if resp.status_code in {403, 401}:
+                return {"ok": False, "items": [], "status_code": resp.status_code}
+            resp.raise_for_status()
+            return resp.json()
+
+    def revoke_license(self, license_id: int, telegram_user_id: int) -> dict[str, Any]:
+        with httpx.Client(timeout=20) as client:
+            resp = client.post(
+                f"{self.base}/v1/admin/licenses/{license_id}/revoke",
+                headers=self.headers,
+                json={"telegram_user_id": telegram_user_id},
+            )
+            if resp.status_code in {403, 404, 409}:
+                return {"ok": False, "detail": resp.text, "status_code": resp.status_code}
+            resp.raise_for_status()
+            return resp.json()

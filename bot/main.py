@@ -10,7 +10,7 @@ import httpx
 from bot.config import config
 from bot.handlers import format_and_send, handle_callback
 from bot.server_api import ServerAPI
-from bot.telegram import TelegramClient
+from bot.telegram import TelegramClient, revoke_ask_keyboard
 
 logging.basicConfig(
     level=logging.INFO,
@@ -139,7 +139,7 @@ def telegram_loop(
                             f"<b>Добро пожаловать</b>, {display}!\n"
                             "Вы в списке подтверждающих огневой кафедры.\n"
                             "Сюда будут приходить заявки на доступ и устройства.\n"
-                            "Команды: /whoami"
+                            "Команды: /whoami · /keys (список и отзыв ключей)"
                         )
 
                         if not policy:
@@ -175,7 +175,12 @@ def telegram_loop(
                             )
                         continue
 
-                    if not policy and cmd in {"/register", "/add_approver", "/whoami"}:
+                    if not policy and cmd in {
+                        "/register",
+                        "/add_approver",
+                        "/whoami",
+                        "/keys",
+                    }:
                         tg.send_to(
                             chat_id,
                             "<b>Бот запущен</b>, но sync-сервер сейчас недоступен.\n"
@@ -232,6 +237,33 @@ def telegram_loop(
                                     f"Добавлен: <code>{parts[1]}</code>\n"
                                     f"Всего: {len(result.get('approver_telegram_ids') or [])}",
                                 )
+                    elif cmd == "/keys":
+                        if user_id not in approvers:
+                            tg.send_to(chat_id, "Только для подтверждающих.")
+                            continue
+                        try:
+                            data = api.list_licenses("active")
+                        except Exception as exc:
+                            tg.send_to(chat_id, f"Не удалось получить список ключей:\n{exc}")
+                            continue
+                        items = data.get("items") or []
+                        if not items:
+                            tg.send_to(chat_id, "Активных ключей нет.")
+                            continue
+                        tg.send_to(
+                            chat_id,
+                            "<b>Активные ключи</b>\n"
+                            "Выдача — по кворуму, <b>отзыв — одним</b> подтверждающим.",
+                        )
+                        for item in items:
+                            lid = int(item.get("license_id") or 0)
+                            text = (
+                                f"🔑 …{item.get('key_hint') or '????'}\n"
+                                f"ID: <code>{lid}</code>\n"
+                                f"Устройств: {item.get('devices_count', 0)}\n"
+                                f"Создан: {item.get('created_at') or '—'}"
+                            )
+                            tg.send_to(chat_id, text, reply_markup=revoke_ask_keyboard(lid))
         except (httpx.ConnectError, httpx.TimeoutException, OSError) as exc:
             log.warning("Нет связи с Telegram API, повтор через 5с: %s", exc)
             time.sleep(5)

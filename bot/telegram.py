@@ -108,3 +108,22 @@ def device_keyboard(auth_id: int) -> dict:
             ]
         ]
     }
+
+
+def revoke_ask_keyboard(license_id: int) -> dict:
+    return {
+        "inline_keyboard": [
+            [{"text": "🚫 Отозвать ключ", "callback_data": f"revask:{license_id}"}]
+        ]
+    }
+
+
+def revoke_confirm_keyboard(license_id: int) -> dict:
+    return {
+        "inline_keyboard": [
+            [
+                {"text": "⚠️ Да, отозвать", "callback_data": f"revoke:{license_id}"},
+                {"text": "Отмена", "callback_data": f"revno:{license_id}"},
+            ]
+        ]
+    }

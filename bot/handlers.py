@@ -4,7 +4,12 @@ import logging
 from typing import Any
 
 from bot.server_api import ServerAPI
-from bot.telegram import TelegramClient, access_keyboard, device_keyboard
+from bot.telegram import (
+    TelegramClient,
+    access_keyboard,
+    device_keyboard,
+    revoke_confirm_keyboard,
+)
 
 log = logging.getLogger("handlers")
 
@@ -94,6 +99,16 @@ def format_and_send(
         )
         return tg.broadcast(chats, text)
 
+    if kind == "license_revoked":
+        text = (
+            "<b>🚫 Ключ отозван</b>\n"
+            f"Ключ …{payload.get('key_hint')}\n"
+            f"ID: <code>{payload.get('license_id')}</code>\n"
+            f"Устройств было: {payload.get('devices_count', '—')}\n"
+            "Синхронизация по этому ключу больше невозможна."
+        )
+        return tg.broadcast(chats, text)
+
     return tg.broadcast(chats, f"<b>Событие</b> <code>{kind}</code>\n<pre>{payload}</pre>")
 
 
@@ -138,6 +153,31 @@ def handle_callback(
         auth_id = int(data.split(":", 1)[1])
         result = api.vote_device(auth_id, user_id, "reject")
         _reply_device_vote(tg, cq_id, result, policy)
+        return
+
+    if data.startswith("revask:"):
+        license_id = int(data.split(":", 1)[1])
+        tg.answer_callback(cq_id, "Подтвердите отзыв")
+        message = callback.get("message") or {}
+        chat_id = int((message.get("chat") or {}).get("id") or 0)
+        if chat_id:
+            tg.send_to(
+                chat_id,
+                f"<b>Отозвать ключ #{license_id}?</b>\n"
+                "Достаточно <b>одного</b> подтверждающего (кворум не нужен).\n"
+                "После отзыва онлайн-синхронизация по ключу остановится.",
+                reply_markup=revoke_confirm_keyboard(license_id),
+            )
+        return
+
+    if data.startswith("revoke:"):
+        license_id = int(data.split(":", 1)[1])
+        result = api.revoke_license(license_id, user_id)
+        _reply_revoke(tg, cq_id, result, policy)
+        return
+
+    if data.startswith("revno:"):
+        tg.answer_callback(cq_id, "Отзыв отменён")
         return
 
     log.info("unknown callback: %s", data)
@@ -208,4 +248,33 @@ def _reply_device_vote(
         f"<b>{mark} Устройство: {result.get('status')}</b>\n"
         f"ПК: {label} (<code>{did}…</code>)\n"
         f"{result.get('message')}",
+    )
+
+
+def _reply_revoke(
+    tg: TelegramClient, cq_id: str, result: dict[str, Any], policy: dict[str, Any]
+) -> None:
+    if result.get("status_code") == 403:
+        tg.answer_callback(cq_id, "Нет прав")
+        return
+    if result.get("status_code") in {404, 409}:
+        tg.answer_callback(cq_id, "Не найдено / уже отозвано")
+        return
+
+    chats = policy.get("notify_chat_ids") or policy.get("approver_telegram_ids") or []
+    hint = result.get("key_hint") or "????"
+    lid = result.get("license_id")
+    if result.get("already_revoked"):
+        tg.answer_callback(cq_id, "Уже отозван")
+        tg.broadcast(chats, f"Ключ …{hint} (#{lid}) уже был отозван ранее.")
+        return
+
+    tg.answer_callback(cq_id, "Ключ отозван")
+    tg.broadcast(
+        chats,
+        "<b>🚫 Ключ отозван одним подтверждающим</b>\n"
+        f"Ключ …{hint}\n"
+        f"ID: <code>{lid}</code>\n"
+        f"Устройств: {result.get('devices_count', '—')}\n"
+        f"{result.get('message') or ''}",
     )
