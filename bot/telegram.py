@@ -57,11 +57,30 @@ class TelegramClient:
                 ok_any = True
         return ok_any
 
-    def answer_callback(self, callback_id: str, text: str) -> None:
+    def edit_message(
+        self, chat_id: int, message_id: int, text: str, reply_markup: Optional[dict] = None
+    ) -> bool:
+        payload: dict[str, Any] = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": text,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True,
+        }
+        if reply_markup:
+            payload["reply_markup"] = reply_markup
+        with _make_client(20) as client:
+            resp = client.post(f"{self.base}/editMessageText", json=payload)
+            if resp.status_code >= 400 and "message is not modified" not in resp.text:
+                log.warning("editMessage %s: %s", resp.status_code, resp.text[:200])
+                return False
+            return True
+
+    def answer_callback(self, callback_id: str, text: str, alert: bool = False) -> None:
         with _make_client(15) as client:
             client.post(
                 f"{self.base}/answerCallbackQuery",
-                json={"callback_query_id": callback_id, "text": text, "show_alert": True},
+                json={"callback_query_id": callback_id, "text": text, "show_alert": alert},
             )
 
     def get_updates(self, offset: int, timeout: int = 25) -> list[dict]:
@@ -123,7 +142,7 @@ def revoke_confirm_keyboard(license_id: int) -> dict:
         "inline_keyboard": [
             [
                 {"text": "⚠️ Да, отозвать", "callback_data": f"revoke:{license_id}"},
-                {"text": "Отмена", "callback_data": f"revno:{license_id}"},
+                {"text": "↩️ Отмена", "callback_data": f"revno:{license_id}"},
             ]
         ]
     }

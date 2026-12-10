@@ -8,6 +8,9 @@ from typing import Any, Optional
 import httpx
 
 from bot.config import config
+from bot.cabinet import handle_callback as cabinet_callback
+from bot.cabinet import handle_text as cabinet_text
+from bot.cabinet import open_home
 from bot.handlers import format_and_send, handle_callback
 from bot.server_api import ServerAPI
 from bot.telegram import TelegramClient, revoke_ask_keyboard
@@ -110,7 +113,8 @@ def telegram_loop(
                             "Сервер синхронизации недоступен. Попробуйте позже.",
                         )
                         continue
-                    handle_callback(tg, api, upd["callback_query"], policy)
+                    if not cabinet_callback(tg, api, upd["callback_query"], policy):
+                        handle_callback(tg, api, upd["callback_query"], policy)
                 elif "message" in upd:
                     msg = upd["message"]
                     chat_id = int((msg.get("chat") or {}).get("id"))
@@ -124,6 +128,8 @@ def telegram_loop(
                     parts = text.split(maxsplit=2)
                     cmd = parts[0].split("@")[0] if parts else ""
                     approvers = set(policy.get("approver_telegram_ids") or [])
+                    if text and not text.startswith("/") and policy and cabinet_text(tg, api, user_id, chat_id, text):
+                        continue
 
                     if cmd == "/start":
                         uname = str((msg.get("from") or {}).get("username") or "")
@@ -137,9 +143,8 @@ def telegram_loop(
                         display = f"@{uname}" if uname else name or str(user_id)
                         greeting = (
                             f"<b>Добро пожаловать</b>, {display}!\n"
-                            "Вы в списке подтверждающих огневой кафедры.\n"
-                            "Сюда будут приходить заявки на доступ и устройства.\n"
-                            "Команды: /whoami · /keys (список и отзыв ключей)"
+                            "Кабинет открывается кнопками ниже.\n"
+                            "Служебное: /whoami · /register"
                         )
 
                         if not policy:
@@ -156,10 +161,8 @@ def telegram_loop(
                             if claim.get("ok", True) and claim.get("status_code") != 403:
                                 policy = refresh_policy(api, cache)
                                 need = policy.get("required_approvals", 1)
-                                tg.send_to(
-                                    chat_id,
-                                    greeting + f"\nНужно голосов «да»: <b>{need}</b>",
-                                )
+                                tg.send_to(chat_id, greeting + f"\nНужно голосов «да»: <b>{need}</b>")
+                                open_home(tg, chat_id, display)
                             else:
                                 tg.send_to(
                                     chat_id,

@@ -36,7 +36,7 @@ def format_and_send(
 
     if kind == "access_request":
         text = (
-            "<b>Новая заявка на онлайн-доступ</b>\n"
+            "🆕 <b>Новая заявка на онлайн-доступ</b>\n"
             f"Код: <code>{payload.get('request_code')}</code>\n"
             f"Устройство: <code>{str(payload.get('device_id', ''))[:12]}…</code>\n"
             f"Метка: {payload.get('device_label') or '—'}\n"
@@ -66,9 +66,22 @@ def format_and_send(
     if kind == "first_device":
         text = (
             "<b>🔑 Первое устройство активировано</b>\n"
+            f"{payload.get('teacher_name') or 'Ключ'}\n"
             f"Ключ …{payload.get('key_hint')}\n"
             f"ПК: {payload.get('device_label') or '—'} "
             f"(<code>{str(payload.get('device_id', ''))[:12]}…</code>)"
+        )
+        return tg.broadcast(chats, text)
+
+    if kind == "extra_device":
+        who = payload.get("teacher_name") or "преподаватель"
+        text = (
+            "💻 <b>Ещё один компьютер препода</b>\n"
+            f"{who}\n"
+            f"Ключ …{payload.get('key_hint')}\n"
+            f"ПК: {payload.get('device_label') or '—'}\n"
+            f"Устройств: {payload.get('devices_count')}/{payload.get('max_devices')}\n"
+            "Все они в одном кабинете этого препода."
         )
         return tg.broadcast(chats, text)
 
@@ -91,11 +104,118 @@ def format_and_send(
             for d in devices
         )
         text = (
-            "<b>🔄 Синхронизация</b>\n"
+            "🔄 <b>Синхронизация</b>\n"
             f"Ключ …{payload.get('key_hint')}\n"
             f"Ревизия: {payload.get('revision')}\n"
             f"Устройство: <code>{str(payload.get('device_id', ''))[:12]}…</code>\n"
             f"Активные устройства:\n{device_list}"
+        )
+        return tg.broadcast(chats, text)
+
+    if kind == "teacher_request":
+        teacher_id = int(payload.get("teacher_id") or 0)
+        groups = ", ".join(payload.get("groups") or []) or "—"
+        text = (
+            "👨‍🏫 <b>Новый препод на кворум</b>\n"
+            f"{payload.get('full_name')}\n"
+            f"Логин: <code>{payload.get('login')}</code>\n"
+            f"Взводы: {groups}\n"
+            f"{hint}"
+        )
+        keyboard = {
+            "inline_keyboard": [
+                [
+                    {"text": "✅ Принять", "callback_data": f"tvote:a:{teacher_id}"},
+                    {"text": "❌ Отклонить", "callback_data": f"tvote:r:{teacher_id}"},
+                ]
+            ]
+        }
+        return tg.broadcast(chats, text, keyboard)
+
+    if kind == "teacher_renamed":
+        text = (
+            "✏️ <b>Препода переименовали</b>\n"
+            f"Было: {payload.get('old_name') or '—'}\n"
+            f"Стало: <b>{payload.get('new_name') or '—'}</b>\n"
+            f"Логин: <code>{payload.get('login') or '—'}</code>"
+        )
+        return tg.broadcast(chats, text)
+
+    if kind == "teacher_remove":
+        teacher_id = int(payload.get("teacher_id") or 0)
+        text = (
+            "🗑 <b>Удалить препода из списка — кворум</b>\n"
+            f"{payload.get('full_name')}\n"
+            f"Логин: <code>{payload.get('login')}</code>\n"
+            "После кворума его не будет в списке, ключ отзовут.\n"
+            "Один отказ отменяет удаление. Блокировка — отдельно, одним админом.\n"
+            f"{hint}"
+        )
+        keyboard = {
+            "inline_keyboard": [
+                [
+                    {"text": "✅ Убрать", "callback_data": f"trvote:a:{teacher_id}"},
+                    {"text": "❌ Оставить", "callback_data": f"trvote:r:{teacher_id}"},
+                ]
+            ]
+        }
+        return tg.broadcast(chats, text, keyboard)
+
+    if kind == "student_change":
+        change_id = int(payload.get("change_id") or 0)
+        action = payload.get("action")
+        if action == "delete":
+            what = f"Удалить ученика <b>{payload.get('student_name')}</b>"
+        else:
+            what = (
+                f"Переименовать <b>{payload.get('student_name')}</b>\n"
+                f"в <b>{payload.get('new_name')}</b>"
+            )
+        text = (
+            "👥 <b>Изменение ученика — кворум</b>\n"
+            f"Препод: {payload.get('teacher_name') or '—'}\n"
+            f"Взвод: {payload.get('group_name') or '—'}\n"
+            f"{what}\n"
+            f"{hint}"
+        )
+        keyboard = {
+            "inline_keyboard": [
+                [
+                    {"text": "✅ Принять", "callback_data": f"svote:a:{change_id}"},
+                    {"text": "❌ Отклонить", "callback_data": f"svote:r:{change_id}"},
+                ]
+            ]
+        }
+        return tg.broadcast(chats, text, keyboard)
+
+    if kind == "sync_proposal":
+        proposal_id = int(payload.get("proposal_id") or 0)
+        groups = ", ".join(payload.get("groups") or []) or "—"
+        text = (
+            "🔄 <b>Синхронизация ждёт решения</b>\n"
+            f"Препод: {payload.get('teacher_name') or '—'}\n"
+            f"Ключ …{payload.get('key_hint')}\n"
+            f"ПК: {payload.get('device_label') or '—'}\n"
+            f"Взводы в заявке: {groups}\n"
+            f"{hint}\n"
+            "Один отказ отменяет заявку."
+        )
+        keyboard = {
+            "inline_keyboard": [
+                [
+                    {"text": "✅ Принять", "callback_data": f"cab:sok:{proposal_id}"},
+                    {"text": "❌ Отклонить", "callback_data": f"cab:sno:{proposal_id}"},
+                ]
+            ]
+        }
+        return tg.broadcast(chats, text, keyboard)
+
+    if kind == "sync_accepted":
+        text = (
+            "✅ <b>Изменения синхронизированы</b>\n"
+            f"Ревизия: {payload.get('revision')}\n"
+            f"Взводы: {', '.join(payload.get('groups') or []) or '—'}\n"
+            f"Лицензия: {payload.get('license_id')}"
         )
         return tg.broadcast(chats, text)
 
@@ -163,7 +283,7 @@ def handle_callback(
         if chat_id:
             tg.send_to(
                 chat_id,
-                f"<b>Отозвать ключ #{license_id}?</b>\n"
+                f"🚫 <b>Отозвать ключ #{license_id}?</b>\n"
                 "Достаточно <b>одного</b> подтверждающего (кворум не нужен).\n"
                 "После отзыва онлайн-синхронизация по ключу остановится.",
                 reply_markup=revoke_confirm_keyboard(license_id),
